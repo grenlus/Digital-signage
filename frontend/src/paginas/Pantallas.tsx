@@ -4,6 +4,7 @@ import type { Pantalla, PantallaCreada, Playlist, Sucursal } from "../api/tipos"
 import { useSesion } from "../auth/SesionContext";
 import TokenPantalla from "../componentes/TokenPantalla";
 import MiniReproductor from "../componentes/MiniReproductor";
+import { useClientes } from "../hooks/useClientes";
 
 /**
  * Detalle de sucursal: todas las pantallas de un local, su estado y que
@@ -15,7 +16,10 @@ import MiniReproductor from "../componentes/MiniReproductor";
 export default function Pantallas() {
   const { sesion } = useSesion();
   const soloLectura = sesion?.rol === "VISUALIZADOR_CLIENTE";
-  const [sucursales, setSucursales] = useState<Sucursal[]>([]);
+  const { clientes, clienteId, setClienteId } = useClientes();
+  // Todas las que el backend deja ver. Un SUPER_ADMIN recibe las de todos los
+  // clientes, por eso se filtran por el cliente elegido antes de listarlas.
+  const [todasSucursales, setTodasSucursales] = useState<Sucursal[]>([]);
   const [sucursalId, setSucursalId] = useState<number | null>(null);
   const [pantallas, setPantallas] = useState<Pantalla[]>([]);
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
@@ -29,24 +33,37 @@ export default function Pantallas() {
   useEffect(() => {
     api
       .get<Sucursal[]>("/api/sucursales")
-      .then((datos) => {
-        const activas = datos.filter((s) => s.activo);
-        setSucursales(activas);
-        if (activas.length > 0) setSucursalId(activas[0].id);
-      })
+      .then((datos) => setTodasSucursales(datos.filter((s) => s.activo)))
       .catch(mostrarError)
       .finally(() => setCargando(false));
   }, []);
 
+  // Con un solo cliente (ADMIN_CLIENTE, visualizador) no hay nada que elegir:
+  // se muestran todas las que llegaron, que ya son solo las suyas.
+  const sucursales =
+    clientes.length > 1 && clienteId !== null
+      ? todasSucursales.filter((s) => s.clienteId === clienteId)
+      : todasSucursales;
+
+  // Al cambiar de cliente, o si se elimino la sucursal elegida, se pasa a la
+  // primera que quede. Si no, la tabla seguiria mostrando un local de otro.
+  useEffect(() => {
+    if (sucursalId !== null && sucursales.some((s) => s.id === sucursalId)) return;
+    setSucursalId(sucursales.length > 0 ? sucursales[0].id : null);
+    setPantallas([]);
+  }, [sucursales, sucursalId]);
+
+  const clienteDeLaSucursal =
+    todasSucursales.find((s) => s.id === sucursalId)?.clienteId ?? null;
+
   useEffect(() => {
     if (sucursalId === null) return;
-
-    const sucursal = sucursales.find((s) => s.id === sucursalId);
 
     function cargarPantallas() {
       return api
         .get<Pantalla[]>(`/api/pantallas?sucursalId=${sucursalId}`)
-        .then(setPantallas)
+        // Las eliminadas quedan en la base (baja logica) pero no se listan.
+        .then((datos) => setPantallas(datos.filter((p) => p.activo)))
         .catch(mostrarError);
     }
 
@@ -59,9 +76,9 @@ export default function Pantallas() {
 
     // Las playlists son del cliente, no de la sucursal: se piden segun a quien
     // pertenece el local que se esta mirando.
-    if (!soloLectura && sucursal?.clienteId != null) {
+    if (!soloLectura && clienteDeLaSucursal != null) {
       api
-        .get<Playlist[]>(`/api/playlists?clienteId=${sucursal.clienteId}`)
+        .get<Playlist[]>(`/api/playlists?clienteId=${clienteDeLaSucursal}`)
         .then(setPlaylists)
         .catch(mostrarError);
     }
@@ -70,7 +87,7 @@ export default function Pantallas() {
       window.clearInterval(intervalo);
       document.removeEventListener("visibilitychange", actualizarSiVisible);
     };
-  }, [sucursalId, sucursales, soloLectura]);
+  }, [sucursalId, clienteDeLaSucursal, soloLectura]);
 
   function mostrarError(err: unknown) {
     setError(
@@ -112,6 +129,47 @@ export default function Pantallas() {
       setPantallas((previas) =>
         previas.map((p) => (p.id === actualizada.id ? actualizada : p)),
       );
+    } catch (err) {
+      mostrarError(err);
+    }
+  }
+
+  /**
+   * Baja logica: la pantalla deja de listarse y el player, en su proxima
+   * consulta, se queda sin contenido. Se puede reactivar por API si hiciera
+   * falta, sin perder su historial.
+   */
+  async function eliminarPantalla(pantalla: Pantalla) {
+    if (
+      !window.confirm(
+        `¿Eliminar la pantalla ${pantalla.nombre} (${pantalla.codigo})? Dejará de reproducir contenido.`,
+      )
+    ) {
+      return;
+    }
+    setError(null);
+    try {
+      await api.del(`/api/pantallas/${pantalla.id}`);
+      setPantallas((previas) => previas.filter((p) => p.id !== pantalla.id));
+    } catch (err) {
+      mostrarError(err);
+    }
+  }
+
+  /** Da de baja el local y, con el, todas sus pantallas. */
+  async function eliminarSucursal() {
+    const sucursal = sucursales.find((s) => s.id === sucursalId);
+    if (!sucursal) return;
+    const aviso =
+      pantallas.length > 0
+        ? ` También se eliminan sus ${pantallas.length} pantalla(s), que dejarán de reproducir contenido.`
+        : "";
+    if (!window.confirm(`¿Eliminar la sucursal ${sucursal.nombre}?${aviso}`)) return;
+
+    setError(null);
+    try {
+      await api.del(`/api/sucursales/${sucursal.id}`);
+      setTodasSucursales((previas) => previas.filter((s) => s.id !== sucursal.id));
     } catch (err) {
       mostrarError(err);
     }
@@ -187,12 +245,30 @@ export default function Pantallas() {
 
       {error && <p className="error">{error}</p>}
 
+      {clientes.length > 1 && (
+        <label className="selector">
+          Cliente
+          <select
+            value={clienteId ?? ""}
+            onChange={(e) => setClienteId(Number(e.target.value))}
+          >
+            {clientes.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.nombre}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+
       {sucursales.length === 0 ? (
         <div className="tarjeta vacio">
           <p>
             {soloLectura
               ? "Este cliente todavía no tiene sucursales para consultar."
-              : "Todavía no hay sucursales cargadas."}
+              : clientes.length > 1
+                ? "Este cliente todavía no tiene sucursales."
+                : "Todavía no hay sucursales cargadas."}
           </p>
           {!soloLectura && (
             <p className="sutil">
@@ -203,20 +279,27 @@ export default function Pantallas() {
         </div>
       ) : (
         <>
-          <label className="selector">
-            Sucursal
-            <select
-              value={sucursalId ?? ""}
-              onChange={(e) => setSucursalId(Number(e.target.value))}
-            >
-              {sucursales.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.nombre}
-                  {s.ciudad ? ` — ${s.ciudad}` : ""}
-                </option>
-              ))}
-            </select>
-          </label>
+          <div className="fila-selector">
+            <label className="selector">
+              Sucursal
+              <select
+                value={sucursalId ?? ""}
+                onChange={(e) => setSucursalId(Number(e.target.value))}
+              >
+                {sucursales.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.nombre}
+                    {s.ciudad ? ` — ${s.ciudad}` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {!soloLectura && (
+              <button className="peligro" onClick={eliminarSucursal}>
+                Eliminar sucursal
+              </button>
+            )}
+          </div>
 
           {!soloLectura && (
             <form className="tarjeta fila-form" onSubmit={crearPantalla}>
@@ -339,13 +422,22 @@ export default function Pantallas() {
                     </td>
                     {!soloLectura && (
                       <td>
-                        <button
-                          className="secundario"
-                          onClick={() => regenerarToken(p)}
-                          title="Genera un token nuevo e invalida el anterior"
-                        >
-                          Token
-                        </button>
+                        <div className="acciones">
+                          <button
+                            className="secundario"
+                            onClick={() => regenerarToken(p)}
+                            title="Genera un token nuevo e invalida el anterior"
+                          >
+                            Token
+                          </button>
+                          <button
+                            className="peligro"
+                            onClick={() => eliminarPantalla(p)}
+                            title="Eliminar la pantalla"
+                          >
+                            Eliminar
+                          </button>
+                        </div>
                       </td>
                     )}
                   </tr>

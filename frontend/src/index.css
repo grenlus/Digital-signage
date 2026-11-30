@@ -567,3 +567,54 @@ input[type="file"] {
   background: #000;
   color: #555;
 }
+
+/* =========================================================
+   ACCIONES DESTRUCTIVAS
+   ========================================================= */
+
+button.peligro {
+  background: transparent;
+  color: var(--error);
+  border: 1px solid var(--error);
+}
+
+button.peligro:hover {
+  background: var(--error-fondo);
+}
+
+/* Selector de sucursal con su boton al lado, alineado con el campo. */
+.fila-selector {
+  display: flex;
+  align-items: flex-end;
+  gap: 0.75rem;
+  margin-bottom: 1.25rem;
+}
+
+.fila-selector .selector {
+  flex: 1;
+  margin-bottom: 0;
+}
+
+/* =========================================================
+   TRANSICIONES DEL MINI REPRODUCTOR
+   Las capas se apilan y la nueva aparece encima con un fundido,
+   en vez de desmontar una y mostrar "Cargando…" hasta la otra.
+   ========================================================= */
+
+.mini-escenario {
+  position: relative;
+  height: 124px;
+  background: #000;
+}
+
+.mini-escenario .mini-medio {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  opacity: 0;
+  transition: opacity 600ms ease;
+}
+
+.mini-escenario .mini-medio.visible {
+  opacity: 1;
+}
