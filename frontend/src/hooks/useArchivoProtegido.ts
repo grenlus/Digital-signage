@@ -16,6 +16,15 @@ const BASE = import.meta.env.VITE_API_URL ?? "http://localhost:8080";
  * previsualizar en el panel está bien; para reproducir un video largo sin
  * esperar haría falta que el backend acepte peticiones por rango.
  */
+/** Baja un archivo protegido y lo deja en memoria como URL de blob. */
+export async function descargarProtegido(ruta: string): Promise<string> {
+  const r = await fetch(`${BASE}${ruta}`, {
+    headers: { Authorization: `Bearer ${leerToken() ?? ""}` },
+  });
+  if (!r.ok) throw new Error(`Error ${r.status}`);
+  return URL.createObjectURL(await r.blob());
+}
+
 export function useArchivoProtegido(ruta: string | null) {
   const [url, setUrl] = useState<string | null>(null);
   const [cargando, setCargando] = useState(false);

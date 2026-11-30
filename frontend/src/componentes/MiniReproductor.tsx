@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api/cliente";
 import type { ItemPlaylist } from "../api/tipos";
-import { useArchivoProtegido } from "../hooks/useArchivoProtegido";
+import { descargarProtegido } from "../hooks/useArchivoProtegido";
 
 interface Props {
   playlistId: number | null;
@@ -120,9 +120,9 @@ export default function MiniReproductor({ playlistId, encendida }: Props) {
   return (
     <div className="mini-reproductor mini-reproductor-interactivo" {...eventos}>
       {activo ? (
-        <MedioPlaylist
-          key={`${item.id}-${item.url}`}
-          item={item}
+        <Escenario
+          items={items}
+          indice={Math.min(indice, items.length - 1)}
           onTerminar={() => setIndice((actual) => (actual + 1) % items.length)}
         />
       ) : (
@@ -140,48 +140,206 @@ export default function MiniReproductor({ playlistId, encendida }: Props) {
   );
 }
 
-function MedioPlaylist({
-  item,
+/** Lo que dura el fundido entre un contenido y el siguiente (igual que en el CSS). */
+const FUNDIDO_MS = 600;
+
+/**
+ * Reproduce la playlist con fundidos, como la TV.
+ *
+ * Antes cada contenido se desmontaba y el siguiente empezaba a bajarse recién
+ * cuando le tocaba: entre uno y otro quedaba un "Cargando…" y un salto. Ahora
+ * el siguiente se baja mientras se muestra el actual, los dos están montados
+ * uno encima del otro, y el cambio es solo una transición de opacidad. El
+ * anterior sigue montado lo que dura el fundido, para que se vea salir.
+ */
+function Escenario({
+  items,
+  indice,
   onTerminar,
 }: {
-  item: ItemPlaylist;
+  items: ItemPlaylist[];
+  indice: number;
   onTerminar: () => void;
 }) {
-  const { url, cargando, error } = useArchivoProtegido(item.url);
-
-  // La función llega nueva en cada render del padre. Guardarla en una ref
-  // evita reiniciar el temporizador de la imagen cada vez que eso pasa.
   const terminar = useRef(onTerminar);
   terminar.current = onTerminar;
 
-  useEffect(() => {
-    if (!url || item.tipo !== "IMAGEN") return;
-
-    const segundos = item.duracionVisualizacion ?? 10;
-    const temporizador = window.setTimeout(() => terminar.current(), segundos * 1000);
-    return () => window.clearTimeout(temporizador);
-  }, [url, item.tipo, item.duracionVisualizacion]);
-
-  if (cargando) {
-    return <div className="mini-medio mini-medio-cargando">Cargando…</div>;
+  const siguiente = (indice + 1) % items.length;
+  // Al avanzar, el que se iba queda montado hasta que termine de desvanecerse.
+  // Se calcula en el mismo render en que cambia el índice: con un efecto
+  // llegaba un render tarde, y en ese render el anterior ya no figuraba entre
+  // los necesarios, así que se liberaba su archivo y desaparecía de golpe.
+  const [seguimiento, setSeguimiento] = useState<{ actual: number; previo: number | null }>(
+    { actual: indice, previo: null },
+  );
+  if (seguimiento.actual !== indice) {
+    setSeguimiento({ actual: indice, previo: seguimiento.actual });
   }
+  const previo = seguimiento.actual === indice ? seguimiento.previo : seguimiento.actual;
 
-  if (error || !url) {
+  useEffect(() => {
+    const t = window.setTimeout(
+      () => setSeguimiento((s) => ({ ...s, previo: null })),
+      FUNDIDO_MS + 100,
+    );
+    return () => window.clearTimeout(t);
+  }, [indice]);
+
+  const necesarios = [...new Set([previo, indice, siguiente])].filter(
+    (i): i is number => i !== null && i < items.length,
+  );
+  const { urls, fallidas } = useArchivos(necesarios.map((i) => items[i].url));
+
+  const actual = items[indice];
+  const urlActual = urls[actual.url];
+  const fallo = fallidas.has(actual.url);
+
+  // Una imagen no termina sola: se le cuenta el tiempo desde que está lista.
+  useEffect(() => {
+    if (!urlActual || actual.tipo !== "IMAGEN") return;
+    const segundos = actual.duracionVisualizacion ?? 10;
+    const t = window.setTimeout(() => terminar.current(), segundos * 1000);
+    return () => window.clearTimeout(t);
+  }, [urlActual, actual.tipo, actual.duracionVisualizacion, indice]);
+
+  // Un archivo que no baja se saltea, en vez de trabar la vista previa en él.
+  useEffect(() => {
+    if (!fallo || items.length < 2) return;
+    const t = window.setTimeout(() => terminar.current(), 2000);
+    return () => window.clearTimeout(t);
+  }, [fallo, items.length, indice]);
+
+  if (fallo && items.length < 2) {
     return <div className="mini-medio mini-medio-error">No se pudo cargar</div>;
   }
 
-  if (item.tipo === "VIDEO") {
-    return (
-      <video
-        className="mini-medio"
-        src={url}
-        autoPlay
-        muted
-        playsInline
-        onEnded={() => terminar.current()}
-      />
-    );
-  }
+  // Mientras baja el actual se sigue viendo el anterior, sin negro en el medio.
+  const visible = urlActual ? indice : previo;
+  const hayAlgo = necesarios.some((i) => urls[items[i].url]);
 
-  return <img className="mini-medio" src={url} alt={item.contenidoNombre} />;
+  return (
+    <div className="mini-escenario">
+      {!hayAlgo && <div className="mini-medio mini-medio-cargando">Cargando…</div>}
+      {necesarios.map((i) => {
+        const it = items[i];
+        const url = urls[it.url];
+        if (!url) return null;
+        const clase = `mini-medio${i === visible ? " visible" : ""}`;
+        return it.tipo === "VIDEO" ? (
+          <CapaVideo
+            key={it.id}
+            url={url}
+            clase={clase}
+            activo={i === indice}
+            bucle={items.length === 1}
+            onTerminar={() => terminar.current()}
+          />
+        ) : (
+          <img key={it.id} className={clase} src={url} alt={it.contenidoNombre} />
+        );
+      })}
+    </div>
+  );
+}
+
+/**
+ * Un video ya cargado que arranca de cero al tocarle y se pausa al irse, así
+ * se desvanece congelado en su último cuadro en vez de seguir corriendo.
+ */
+function CapaVideo({
+  url,
+  clase,
+  activo,
+  bucle,
+  onTerminar,
+}: {
+  url: string;
+  clase: string;
+  activo: boolean;
+  bucle: boolean;
+  onTerminar: () => void;
+}) {
+  const ref = useRef<HTMLVideoElement>(null);
+
+  useEffect(() => {
+    const video = ref.current;
+    if (!video) return;
+    if (activo) {
+      video.currentTime = 0;
+      video.play().catch(() => undefined);
+    } else {
+      video.pause();
+    }
+  }, [activo]);
+
+  return (
+    <video
+      ref={ref}
+      className={clase}
+      src={url}
+      muted
+      playsInline
+      preload="auto"
+      loop={bucle}
+      onEnded={() => activo && onTerminar()}
+    />
+  );
+}
+
+/**
+ * Mantiene en memoria solo los archivos pedidos (anterior, actual y
+ * siguiente). Los demás se liberan: una playlist de varios videos entera en
+ * memoria pesaría cientos de MB en el navegador.
+ */
+function useArchivos(rutas: string[]) {
+  const [urls, setUrls] = useState<Record<string, string>>({});
+  const [fallidas, setFallidas] = useState<Set<string>>(new Set());
+  const cache = useRef(new Map<string, string>());
+  const pedidas = useRef(new Set<string>());
+  const clave = rutas.join("|");
+
+  useEffect(() => {
+    const pedidasAhora = new Set(clave.split("|").filter(Boolean));
+
+    for (const [ruta, url] of cache.current) {
+      if (!pedidasAhora.has(ruta)) {
+        URL.revokeObjectURL(url);
+        cache.current.delete(ruta);
+        pedidas.current.delete(ruta);
+      }
+    }
+
+    for (const ruta of pedidasAhora) {
+      if (pedidas.current.has(ruta)) continue;
+      pedidas.current.add(ruta);
+      descargarProtegido(ruta)
+        .then((url) => {
+          if (!pedidas.current.has(ruta)) {
+            URL.revokeObjectURL(url);
+            return;
+          }
+          cache.current.set(ruta, url);
+          setUrls(Object.fromEntries(cache.current));
+        })
+        .catch(() => {
+          pedidas.current.delete(ruta);
+          setFallidas((previas) => new Set(previas).add(ruta));
+        });
+    }
+
+    setUrls(Object.fromEntries(cache.current));
+  }, [clave]);
+
+  // Al dejar de mirar la vista previa se libera todo.
+  useEffect(() => {
+    const enMemoria = cache.current;
+    const enCurso = pedidas.current;
+    return () => {
+      for (const url of enMemoria.values()) URL.revokeObjectURL(url);
+      enMemoria.clear();
+      enCurso.clear();
+    };
+  }, []);
+
+  return { urls, fallidas };
 }
