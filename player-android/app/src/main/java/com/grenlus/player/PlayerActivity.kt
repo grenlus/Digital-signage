@@ -1,10 +1,12 @@
 package com.grenlus.player
 
 import android.content.Intent
+import android.graphics.Bitmap
 import android.os.Bundle
 import android.util.Log
 import android.view.View
 import android.view.WindowManager
+import android.widget.ImageView
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.lifecycleScope
 import androidx.media3.common.MediaItem
@@ -16,6 +18,7 @@ import com.grenlus.player.datos.ContenidoLocal
 import com.grenlus.player.datos.Identidad
 import com.grenlus.player.datos.Imagenes
 import com.grenlus.player.datos.Sincronizador
+import java.io.File
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -53,6 +56,37 @@ class PlayerActivity : AppCompatActivity() {
     /** La oficina la apago: se muestra negro aunque haya contenido listo. */
     private var apagada = false
 
+    /*
+     * Estado de las transiciones.
+     *
+     * Antes cada contenido se cargaba recien cuando le tocaba: el video se
+     * preparaba de cero (negro hasta el primer cuadro) y la imagen aparecia de
+     * golpe al terminar de decodificarse. Ahora, mientras se muestra uno, el
+     * siguiente ya queda listo, y el cambio es un fundido.
+     */
+
+    /** Las dos capas de imagen; se alternan para fundir una sobre otra. */
+    private lateinit var capas: Array<ImageView>
+    private var capaFrente = 0
+
+    /** Archivo que muestra la capa de adelante, o null si no hay imagen arriba. */
+    private var imagenEnFrente: File? = null
+
+    /** La imagen siguiente, ya decodificada mientras se mostraba la actual. */
+    private var precargada: Pair<File, Bitmap>? = null
+
+    /** Video cargado en pausa, con su primer cuadro listo, esperando su turno. */
+    private var videoPreparado: File? = null
+
+    /** El video que esta en pantalla; null mientras se muestra una imagen. */
+    private var videoActual: File? = null
+
+    /** El reproductor ya dibujo un cuadro del video cargado. */
+    private var primerCuadroListo = false
+
+    /** Hay que destapar el video apenas dibuje su primer cuadro. */
+    private var destaparAlPrimerCuadro = false
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -67,6 +101,7 @@ class PlayerActivity : AppCompatActivity() {
 
         vista = ActivityPlayerBinding.inflate(layoutInflater)
         setContentView(vista.root)
+        capas = arrayOf(vista.imagenA, vista.imagenB)
 
         // Una cartelera que se apaga sola no sirve de nada.
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -81,7 +116,10 @@ class PlayerActivity : AppCompatActivity() {
         // deberia encender la carteleria hasta que la oficina lo decida.
         apagada = !identidad.encendida
         when {
-            apagada -> mostrarEstado(null)
+            apagada -> {
+                vista.cortina.visibility = View.VISIBLE
+                mostrarEstado(null)
+            }
             lista.isNotEmpty() -> {
                 mostrarEstado(null)
                 reproducirDesde(0)
@@ -136,6 +174,9 @@ class PlayerActivity : AppCompatActivity() {
                         Log.i(TAG, "Playlist nueva con ${nueva.size} contenidos")
                         lista = nueva
                         fallidosSeguidos = 0
+                        // Lo precargado era de la playlist anterior.
+                        precargada = null
+                        videoPreparado = null
                         mostrarEstado(null)
                         reproducirDesde(0)
                     }
@@ -154,57 +195,144 @@ class PlayerActivity : AppCompatActivity() {
         if (lista.isEmpty() || apagada) return
         indice = posicion % lista.size
         turno++
+        vista.cortina.visibility = View.GONE
         val actual = lista[indice]
 
         if (actual.esVideo) mostrarVideo(actual) else mostrarImagen(actual)
     }
 
+    private fun reproductor(): ExoPlayer = exo ?: ExoPlayer.Builder(this).build().also {
+        exo = it
+        vista.video.player = it
+        it.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(estado: Int) {
+                when (estado) {
+                    Player.STATE_READY -> if (videoActual != null) fallidosSeguidos = 0
+                    // Al terminar el video se pasa al siguiente: asi la lista
+                    // gira sola sin que nadie la toque. Solo si es el que esta
+                    // en pantalla: uno precargado en pausa no termina nunca,
+                    // pero uno que quedo sonando debajo de una imagen si.
+                    Player.STATE_ENDED -> if (videoActual != null) siguiente()
+                    Player.STATE_BUFFERING, Player.STATE_IDLE -> Unit
+                }
+            }
+
+            override fun onRenderedFirstFrame() {
+                primerCuadroListo = true
+                if (destaparAlPrimerCuadro) destaparVideo()
+            }
+
+            /**
+             * Entro solo el video que estaba encolado detras del actual. Es el
+             * paso de video a video sin corte: no hubo que cargar nada.
+             */
+            override fun onMediaItemTransition(item: MediaItem?, razon: Int) {
+                if (razon != Player.MEDIA_ITEM_TRANSITION_REASON_AUTO) return
+                if (videoActual == null || lista.isEmpty()) return
+                indice = (indice + 1) % lista.size
+                turno++
+                videoActual = lista[indice].archivo
+                // El que termino ya no hace falta en la cola.
+                if (it.currentMediaItemIndex > 0) {
+                    it.removeMediaItems(0, it.currentMediaItemIndex)
+                }
+                prepararDetrasDelVideo()
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                Log.w(TAG, "No se pudo reproducir: ${error.errorCodeName}")
+                if (videoActual == null) {
+                    // Fallo el video precargado mientras se veia una imagen. No
+                    // se saltea todavia: cuando le toque se reintenta, y si
+                    // vuelve a fallar ahi si se pasa al siguiente.
+                    videoPreparado = null
+                    return
+                }
+                // Sin esto un video que no se puede reproducir no terminaba
+                // nunca y la TV quedaba trabada en el. Pasa en TV Box baratos
+                // con videos 4K o H.265 que el celular si reproduce.
+                contenidoFallido()
+            }
+        })
+    }
+
     private fun mostrarVideo(contenido: ContenidoLocal) {
-        vista.imagen.visibility = View.GONE
-        vista.video.visibility = View.VISIBLE
+        val reproductor = reproductor()
 
-        val reproductor = exo ?: ExoPlayer.Builder(this).build().also {
-            exo = it
-            vista.video.player = it
-            it.addListener(object : Player.Listener {
-                override fun onPlaybackStateChanged(estado: Int) {
-                    when (estado) {
-                        Player.STATE_READY -> fallidosSeguidos = 0
-                        // Al terminar el video se pasa al siguiente: asi la
-                        // lista gira sola sin que nadie la toque.
-                        Player.STATE_ENDED -> siguiente()
-                        Player.STATE_BUFFERING, Player.STATE_IDLE -> Unit
-                    }
-                }
-
-                override fun onPlayerError(error: PlaybackException) {
-                    // Sin esto un video que no se puede reproducir no terminaba
-                    // nunca y la TV quedaba trabada en el. Pasa en TV Box
-                    // baratos con videos 4K o H.265 que el celular si reproduce.
-                    Log.w(TAG, "No se pudo reproducir " +
-                        "${lista.getOrNull(indice)?.archivo?.name}: ${error.errorCodeName}")
-                    contenidoFallido()
-                }
-            })
+        if (videoPreparado == contenido.archivo && reproductor.mediaItemCount > 0) {
+            // Ya estaba cargado, con el primer cuadro dibujado debajo de la
+            // imagen: arranca en el acto.
+            reproductor.play()
+        } else {
+            primerCuadroListo = false
+            reproductor.setMediaItem(itemDe(contenido))
+            reproductor.prepare()
+            reproductor.play()
         }
+        videoPreparado = null
+        videoActual = contenido.archivo
+        // Una playlist de un solo video gira sobre si misma sin recargarlo.
+        reproductor.repeatMode =
+            if (lista.size == 1) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
 
-        reproductor.setMediaItem(MediaItem.fromUri(contenido.archivo.toURI().toString()))
-        reproductor.prepare()
-        reproductor.play()
+        // Si hay una imagen arriba, se funde recien cuando el video ya tiene
+        // imagen: destaparlo antes dejaria ver negro.
+        if (primerCuadroListo) destaparVideo() else destaparAlPrimerCuadro = true
+
+        prepararDetrasDelVideo()
+    }
+
+    /**
+     * Deja listo lo que viene despues del video que suena: si es otro video,
+     * se encola en el mismo reproductor y ExoPlayer pasa sin corte; si es una
+     * imagen, se decodifica ahora para que entre sin esperar.
+     */
+    private fun prepararDetrasDelVideo() {
+        if (lista.size < 2) return
+        val proximo = lista[(indice + 1) % lista.size]
+        val reproductor = exo ?: return
+        if (proximo.esVideo) {
+            if (reproductor.mediaItemCount < 2) reproductor.addMediaItem(itemDe(proximo))
+        } else {
+            precargarImagen(proximo)
+        }
+    }
+
+    /** Funde hacia afuera las imagenes que tapan al video. */
+    private fun destaparVideo() {
+        destaparAlPrimerCuadro = false
+        imagenEnFrente = null
+        val miTurno = turno
+        capas.forEach { capa ->
+            if (capa.visibility != View.VISIBLE) return@forEach
+            capa.animate().cancel()
+            capa.animate().alpha(0f).setDuration(FUNDIDO_MS).withEndAction {
+                // Si mientras tanto entro otra imagen en esta capa, no se toca.
+                if (miTurno == turno) {
+                    capa.visibility = View.GONE
+                    capa.setImageDrawable(null)
+                }
+            }
+        }
     }
 
     private fun mostrarImagen(contenido: ContenidoLocal) {
-        exo?.pause()
         val miTurno = turno
-        val pantalla = resources.displayMetrics
-        val ancho = maxOf(pantalla.widthPixels, pantalla.heightPixels)
-        val alto = minOf(pantalla.widthPixels, pantalla.heightPixels)
+        val duracion = (contenido.duracionSegundos ?: 10) * 1000L
 
         lifecycleScope.launch {
-            // Decodificar una foto grande tarda: fuera del hilo de la pantalla.
-            val imagen = withContext(Dispatchers.IO) {
-                Imagenes.cargarReducida(contenido.archivo, ancho, alto)
+            // Una playlist de una sola imagen no se funde sobre si misma.
+            if (lista.size == 1 && imagenEnFrente == contenido.archivo) {
+                delay(duracion)
+                if (miTurno == turno) siguiente()
+                return@launch
             }
+
+            // Decodificar una foto grande tarda: fuera del hilo de la
+            // pantalla, y en lo posible ya se hizo mientras se veia la anterior.
+            val imagen = tomarPrecargada(contenido.archivo)
+                ?: withContext(Dispatchers.IO) { decodificar(contenido.archivo) }
+
             // Mientras cargaba pudo entrar otra playlist o apagarse la TV.
             if (miTurno != turno || apagada) return@launch
 
@@ -214,16 +342,118 @@ class PlayerActivity : AppCompatActivity() {
                 return@launch
             }
 
-            vista.video.visibility = View.GONE
-            vista.imagen.visibility = View.VISIBLE
-            vista.imagen.setImageBitmap(imagen)
+            // Desde aca el video, si habia uno, deja de ser el que esta en
+            // pantalla: si termina debajo de la imagen no debe avanzar nada.
+            videoActual = null
+            destaparAlPrimerCuadro = false
+            fundirImagen(imagen, miTurno)
+            imagenEnFrente = contenido.archivo
             fallidosSeguidos = 0
 
             // Una imagen no termina sola: hay que contarle el tiempo. Si no
             // vino duracion se usan 10 segundos, para no dejarla fija.
-            delay((contenido.duracionSegundos ?: 10) * 1000L)
+            delay(duracion)
             if (miTurno == turno) siguiente()
         }
+    }
+
+    /**
+     * Pone la imagen en la capa de atras y la sube por encima de la actual con
+     * un fundido. Recien al terminar se carga lo que sigue: hacerlo antes
+     * podria dejar ver un cuadro negro del video a traves del fundido.
+     */
+    private fun fundirImagen(imagen: Bitmap, miTurno: Int) {
+        val nueva = capas[1 - capaFrente]
+        val vieja = capas[capaFrente]
+        capaFrente = 1 - capaFrente
+
+        nueva.animate().cancel()
+        nueva.setImageBitmap(imagen)
+        nueva.alpha = 0f
+        nueva.visibility = View.VISIBLE
+        nueva.bringToFront()
+        vista.cortina.bringToFront()
+        vista.estado.bringToFront()
+
+        nueva.animate().alpha(1f).setDuration(FUNDIDO_MS).withEndAction {
+            if (miTurno != turno) return@withEndAction
+            vieja.animate().cancel()
+            vieja.visibility = View.GONE
+            vieja.setImageDrawable(null)
+            // El video de abajo ya no se ve: que no siga sonando.
+            exo?.pause()
+            prepararDetrasDeLaImagen()
+        }
+    }
+
+    /**
+     * Mientras dura la imagen se deja listo lo que sigue. Un video se carga en
+     * pausa, asi dibuja su primer cuadro debajo de la imagen y al tocarle
+     * arranca sin pasar por negro.
+     */
+    private fun prepararDetrasDeLaImagen() {
+        if (lista.size < 2) return
+        val proximo = lista[(indice + 1) % lista.size]
+        if (proximo.esVideo) {
+            val reproductor = reproductor()
+            primerCuadroListo = false
+            reproductor.repeatMode = Player.REPEAT_MODE_OFF
+            reproductor.setMediaItem(itemDe(proximo))
+            reproductor.playWhenReady = false
+            reproductor.prepare()
+            videoPreparado = proximo.archivo
+        } else {
+            precargarImagen(proximo)
+        }
+    }
+
+    private fun precargarImagen(contenido: ContenidoLocal) {
+        if (precargada?.first == contenido.archivo) return
+        val miTurno = turno
+        lifecycleScope.launch {
+            val imagen = withContext(Dispatchers.IO) { decodificar(contenido.archivo) }
+            if (imagen != null && miTurno == turno) precargada = contenido.archivo to imagen
+        }
+    }
+
+    /** La imagen precargada, si es la que se pide. Se consume al tomarla. */
+    private fun tomarPrecargada(archivo: File): Bitmap? {
+        val guardada = precargada ?: return null
+        precargada = null
+        return if (guardada.first == archivo) guardada.second else null
+    }
+
+    private fun decodificar(archivo: File): Bitmap? {
+        val pantalla = resources.displayMetrics
+        val ancho = maxOf(pantalla.widthPixels, pantalla.heightPixels)
+        val alto = minOf(pantalla.widthPixels, pantalla.heightPixels)
+        return Imagenes.cargarReducida(archivo, ancho, alto)
+    }
+
+    private fun itemDe(contenido: ContenidoLocal) =
+        MediaItem.fromUri(contenido.archivo.toURI().toString())
+
+    /**
+     * Deja la pantalla en negro sin cerrar la app: corta el video, descarta
+     * lo precargado y tapa todo con la cortina.
+     */
+    private fun ocultarTodo() {
+        exo?.stop()
+        exo?.clearMediaItems()
+        videoActual = null
+        videoPreparado = null
+        primerCuadroListo = false
+        destaparAlPrimerCuadro = false
+        precargada = null
+        imagenEnFrente = null
+        capas.forEach {
+            it.animate().cancel()
+            it.visibility = View.GONE
+            it.setImageDrawable(null)
+        }
+        vista.cortina.visibility = View.VISIBLE
+        vista.cortina.bringToFront()
+        vista.estado.bringToFront()
     }
 
     private fun siguiente() = reproducirDesde(indice + 1)
@@ -244,9 +474,7 @@ class PlayerActivity : AppCompatActivity() {
         Log.w(TAG, "No se pudo mostrar ningun contenido: se reintenta en 30 s")
         fallidosSeguidos = 0
         turno++
-        exo?.stop()
-        vista.video.visibility = View.GONE
-        vista.imagen.visibility = View.GONE
+        ocultarTodo()
         mostrarEstado(getString(R.string.no_se_pudo_reproducir))
 
         val miTurno = turno
@@ -317,9 +545,7 @@ class PlayerActivity : AppCompatActivity() {
         lista = emptyList()
         indice = 0
         turno++
-        exo?.stop()
-        vista.video.visibility = View.GONE
-        vista.imagen.visibility = View.GONE
+        ocultarTodo()
         if (!apagada) mostrarEstado("Sin contenido asignado")
     }
 
@@ -335,9 +561,7 @@ class PlayerActivity : AppCompatActivity() {
             Log.i(TAG, "Apagada desde el panel")
             apagada = true
             turno++
-            exo?.pause()
-            vista.video.visibility = View.GONE
-            vista.imagen.visibility = View.GONE
+            ocultarTodo()
             mostrarEstado(null)
         } else if (encendida && apagada) {
             Log.i(TAG, "Encendida desde el panel")
@@ -375,5 +599,8 @@ class PlayerActivity : AppCompatActivity() {
     private companion object {
         const val TAG = "PlayerActivity"
         const val MANTENER_PARA_CONFIGURAR_MS = 5_000L
+
+        /** Lo que tarda el fundido entre un contenido y el siguiente. */
+        const val FUNDIDO_MS = 800L
     }
 }
