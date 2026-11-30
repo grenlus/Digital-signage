@@ -6,6 +6,7 @@ import com.grenlus.signage.entity.Cliente;
 import com.grenlus.signage.entity.Sucursal;
 import com.grenlus.signage.exception.RecursoNoEncontradoException;
 import com.grenlus.signage.repository.ClienteRepository;
+import com.grenlus.signage.repository.PantallaRepository;
 import com.grenlus.signage.repository.SucursalRepository;
 import com.grenlus.signage.security.ControlAcceso;
 import org.springframework.stereotype.Service;
@@ -18,13 +19,16 @@ public class SucursalService {
 
     private final SucursalRepository sucursalRepository;
     private final ClienteRepository clienteRepository;
+    private final PantallaRepository pantallaRepository;
     private final ControlAcceso controlAcceso;
 
     public SucursalService(SucursalRepository sucursalRepository,
                            ClienteRepository clienteRepository,
+                           PantallaRepository pantallaRepository,
                            ControlAcceso controlAcceso) {
         this.sucursalRepository = sucursalRepository;
         this.clienteRepository = clienteRepository;
+        this.pantallaRepository = pantallaRepository;
         this.controlAcceso = controlAcceso;
     }
 
@@ -75,10 +79,18 @@ public class SucursalService {
      * Baja logica. Antes borraba fisicamente, y una sucursal con pantallas
      * viola el FK: pantalla.sucursal_id es obligatorio. Ademas las pantallas
      * de una sucursal cerrada siguen existiendo fisicamente en el local.
+     *
+     * Sus pantallas se dan de baja con ella: si no, quedaban reproduciendo y
+     * ademas invisibles, porque el panel solo lista las sucursales activas y
+     * no habria desde donde apagarlas. Reactivar la sucursal no las reactiva:
+     * se vuelven a poner en servicio de a una, sabiendo cuales siguen en el
+     * local.
      */
     @Transactional
     public void desactivar(Long id) {
         obtener(id).setActivo(false);
+        pantallaRepository.findBySucursalId(id)
+                .forEach(pantalla -> pantalla.setActivo(false));
     }
 
     /**
