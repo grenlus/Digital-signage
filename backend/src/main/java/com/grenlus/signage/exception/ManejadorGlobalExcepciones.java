@@ -10,7 +10,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.LinkedHashMap;
 import java.util.Map;
 
@@ -78,6 +78,6 @@ public class ManejadorGlobalExcepciones {
     private ResponseEntity<ErrorResponseDto> construir(
             HttpStatus estado, String mensaje, Map<String, String> campos) {
         return ResponseEntity.status(estado).body(new ErrorResponseDto(
-                LocalDateTime.now(), estado.value(), estado.getReasonPhrase(), mensaje, campos));
+                Instant.now(), estado.value(), estado.getReasonPhrase(), mensaje, campos));
     }
 }

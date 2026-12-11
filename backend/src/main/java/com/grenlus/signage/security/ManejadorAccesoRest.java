@@ -13,7 +13,7 @@ import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 /**
  * Respuestas de seguridad con la misma forma que el resto de los errores.
@@ -53,6 +53,6 @@ public class ManejadorAccesoRest implements AuthenticationEntryPoint, AccessDeni
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");
         objectMapper.writeValue(response.getWriter(), new ErrorResponseDto(
-                LocalDateTime.now(), estado.value(), estado.getReasonPhrase(), mensaje, null));
+                Instant.now(), estado.value(), estado.getReasonPhrase(), mensaje, null));
     }
 }

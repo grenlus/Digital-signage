@@ -6,6 +6,7 @@ import com.grenlus.signage.entity.Cliente;
 import com.grenlus.signage.exception.RecursoNoEncontradoException;
 import com.grenlus.signage.exception.ReglaNegocioException;
 import com.grenlus.signage.repository.ClienteRepository;
+import com.grenlus.signage.util.Fechas;
 import org.springframework.data.domain.Sort;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -100,6 +101,6 @@ public class ClienteService {
     private ClienteResponseDto toResponse(Cliente c) {
         return new ClienteResponseDto(
                 c.getId(), c.getNombre(), c.getCuit(), c.getEmail(),
-                c.getTelefono(), c.getActivo(), c.getFechaAlta());
+                c.getTelefono(), c.getActivo(), Fechas.instante(c.getFechaAlta()));
     }
 }

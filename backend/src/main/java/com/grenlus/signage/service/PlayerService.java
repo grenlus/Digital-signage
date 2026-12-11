@@ -11,10 +11,10 @@ import com.grenlus.signage.exception.RecursoNoEncontradoException;
 import com.grenlus.signage.repository.PantallaRepository;
 import com.grenlus.signage.repository.PlaylistContenidoRepository;
 import com.grenlus.signage.security.TokensPantalla;
+import com.grenlus.signage.util.Fechas;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
 import java.util.List;
 
 /**
@@ -120,7 +120,7 @@ public class PlayerService {
      */
     @Transactional
     public void heartbeat(String codigo, String token) {
-        autenticar(codigo, token).setUltimaConexion(LocalDateTime.now());
+        autenticar(codigo, token).setUltimaConexion(Fechas.ahora());
     }
 
     /**

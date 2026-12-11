@@ -10,6 +10,7 @@ import com.grenlus.signage.exception.ReglaNegocioException;
 import com.grenlus.signage.repository.ClienteRepository;
 import com.grenlus.signage.repository.ContenidoRepository;
 import com.grenlus.signage.security.ControlAcceso;
+import com.grenlus.signage.util.Fechas;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.UrlResource;
@@ -238,7 +239,7 @@ public class ContenidoService {
                 c.getNombreArchivo(),
                 c.getTamanoBytes(),
                 c.getDuracionSegundos(),
-                c.getFechaSubida(),
+                Fechas.instante(c.getFechaSubida()),
                 c.getActivo(),
                 c.getCliente().getId());
     }

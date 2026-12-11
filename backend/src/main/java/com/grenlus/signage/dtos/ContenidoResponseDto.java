@@ -2,7 +2,7 @@ package com.grenlus.signage.dtos;
 
 import com.grenlus.signage.enums.TipoContenido;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 /**
  * Lo que la API devuelve de un contenido.
@@ -19,7 +19,7 @@ public record ContenidoResponseDto(
         String nombreArchivo,
         Long tamanoBytes,
         Long duracionSegundos,
-        LocalDateTime fechaSubida,
+        Instant fechaSubida,
         Boolean activo,
         Long clienteId
 ) {}

@@ -8,6 +8,7 @@ import com.grenlus.signage.exception.RecursoNoEncontradoException;
 import com.grenlus.signage.repository.ClienteRepository;
 import com.grenlus.signage.repository.PlaylistRepository;
 import com.grenlus.signage.security.ControlAcceso;
+import com.grenlus.signage.util.Fechas;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -95,6 +96,6 @@ public class PlaylistService {
     private PlaylistResponseDto toResponse(Playlist p) {
         return new PlaylistResponseDto(
                 p.getId(), p.getNombre(), p.getDescripcion(), p.getActivo(),
-                p.getFechaCreacion(), p.getVersion(), p.getCliente().getId());
+                Fechas.instante(p.getFechaCreacion()), p.getVersion(), p.getCliente().getId());
     }
 }

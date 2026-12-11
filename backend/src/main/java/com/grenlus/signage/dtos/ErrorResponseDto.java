@@ -2,7 +2,7 @@ package com.grenlus.signage.dtos;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 import java.util.Map;
 
 /**
@@ -11,7 +11,7 @@ import java.util.Map;
  */
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record ErrorResponseDto(
-        LocalDateTime momento,
+        Instant momento,
         int estado,
         String error,
         String mensaje,

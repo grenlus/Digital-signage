@@ -53,7 +53,8 @@ public class Pantalla {
     private String nombre;
 
     /** Null mientras la pantalla nunca se haya conectado. No confundir "nunca
-     *  se conecto" con "se conecto hace mucho": son estados distintos. */
+     *  se conecto" con "se conecto hace mucho": son estados distintos.
+     *  En UTC, como todas las fechas: ver Fechas. */
     @Column(name = "ultima_conexion")
     private LocalDateTime ultimaConexion;
 

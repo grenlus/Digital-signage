@@ -1,5 +1,6 @@
 package com.grenlus.signage.entity;
 
+import com.grenlus.signage.util.Fechas;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -63,7 +64,7 @@ public class Cliente {
             activo = true;
         }
         if (fechaAlta == null) {
-            fechaAlta = LocalDateTime.now();
+            fechaAlta = Fechas.ahora();
         }
     }
 }

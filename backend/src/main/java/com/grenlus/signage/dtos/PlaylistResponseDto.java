@@ -1,13 +1,13 @@
 package com.grenlus.signage.dtos;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 public record PlaylistResponseDto(
         Long id,
         String nombre,
         String descripcion,
         Boolean activo,
-        LocalDateTime fechaCreacion,
+        Instant fechaCreacion,
         Long version,
         Long clienteId
 ) {}

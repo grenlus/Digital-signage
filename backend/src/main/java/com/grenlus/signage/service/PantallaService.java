@@ -15,6 +15,7 @@ import com.grenlus.signage.repository.PlaylistRepository;
 import com.grenlus.signage.security.TokensPantalla;
 import com.grenlus.signage.repository.SucursalRepository;
 import com.grenlus.signage.security.ControlAcceso;
+import com.grenlus.signage.util.Fechas;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -219,7 +220,7 @@ public class PantallaService {
         if (ultimaConexion == null) {
             return "OFFLINE";
         }
-        return Duration.between(ultimaConexion, LocalDateTime.now())
+        return Duration.between(ultimaConexion, Fechas.ahora())
                 .compareTo(TOLERANCIA_ONLINE) <= 0 ? "ONLINE" : "OFFLINE";
     }
 
@@ -230,7 +231,7 @@ public class PantallaService {
                 p.getCodigo(),
                 p.getNombre(),
                 estadoDe(p.getUltimaConexion()),
-                p.getUltimaConexion(),
+                Fechas.instante(p.getUltimaConexion()),
                 p.getActivo(),
                 !Boolean.FALSE.equals(p.getEncendida()),
                 p.getSucursal().getId(),

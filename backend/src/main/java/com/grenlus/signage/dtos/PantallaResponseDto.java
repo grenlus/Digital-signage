@@ -1,6 +1,6 @@
 package com.grenlus.signage.dtos;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 /**
  * Estado de una pantalla para el panel.
@@ -17,7 +17,7 @@ public record PantallaResponseDto(
         String codigo,
         String nombre,
         String estado,
-        LocalDateTime ultimaConexion,
+        Instant ultimaConexion,
         Boolean activo,
         Boolean encendida,
         Long sucursalId,

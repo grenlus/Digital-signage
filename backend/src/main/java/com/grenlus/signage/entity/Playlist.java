@@ -1,5 +1,6 @@
 package com.grenlus.signage.entity;
 
+import com.grenlus.signage.util.Fechas;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.GeneratedValue;
@@ -66,7 +67,7 @@ public class Playlist {
             activo = true;
         }
         if (fechaCreacion == null) {
-            fechaCreacion = LocalDateTime.now();
+            fechaCreacion = Fechas.ahora();
         }
         if (version == null) {
             version = 1L;

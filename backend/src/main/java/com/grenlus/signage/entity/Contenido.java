@@ -1,6 +1,7 @@
 package com.grenlus.signage.entity;
 
 import com.grenlus.signage.enums.TipoContenido;
+import com.grenlus.signage.util.Fechas;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EnumType;
@@ -92,7 +93,7 @@ public class Contenido {
             activo = true;
         }
         if (fechaSubida == null) {
-            fechaSubida = LocalDateTime.now();
+            fechaSubida = Fechas.ahora();
         }
     }
 }

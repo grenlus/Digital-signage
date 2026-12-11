@@ -1,6 +1,6 @@
 package com.grenlus.signage.dtos;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
 
 public record ClienteResponseDto(
         Long id,
@@ -9,5 +9,5 @@ public record ClienteResponseDto(
         String email,
         String telefono,
         Boolean activo,
-        LocalDateTime fechaAlta
+        Instant fechaAlta
 ) {}
