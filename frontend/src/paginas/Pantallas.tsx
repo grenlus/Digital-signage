@@ -5,6 +5,8 @@ import { useSesion } from "../auth/SesionContext";
 import TokenPantalla from "../componentes/TokenPantalla";
 import MiniReproductor from "../componentes/MiniReproductor";
 import { useClientes } from "../hooks/useClientes";
+import { formatearFechaHora } from "../api/fechas";
+import { useConfirmar } from "../componentes/Confirmacion";
 
 /**
  * Detalle de sucursal: todas las pantallas de un local, su estado y que
@@ -15,6 +17,7 @@ import { useClientes } from "../hooks/useClientes";
  */
 export default function Pantallas() {
   const { sesion } = useSesion();
+  const confirmar = useConfirmar();
   const soloLectura = sesion?.rol === "VISUALIZADOR_CLIENTE";
   const { clientes, clienteId, setClienteId } = useClientes();
   // Todas las que el backend deja ver. Un SUPER_ADMIN recibe las de todos los
@@ -140,13 +143,11 @@ export default function Pantallas() {
    * falta, sin perder su historial.
    */
   async function eliminarPantalla(pantalla: Pantalla) {
-    if (
-      !window.confirm(
-        `¿Eliminar la pantalla ${pantalla.nombre} (${pantalla.codigo})? Dejará de reproducir contenido.`,
-      )
-    ) {
-      return;
-    }
+    const confirmado = await confirmar({
+      titulo: "¿Eliminar la pantalla?",
+      mensaje: `Vas a eliminar la pantalla ${pantalla.nombre} (${pantalla.codigo}). Va a dejar de reproducir contenido.`,
+    });
+    if (!confirmado) return;
     setError(null);
     try {
       await api.del(`/api/pantallas/${pantalla.id}`);
@@ -164,7 +165,11 @@ export default function Pantallas() {
       pantallas.length > 0
         ? ` También se eliminan sus ${pantallas.length} pantalla(s), que dejarán de reproducir contenido.`
         : "";
-    if (!window.confirm(`¿Eliminar la sucursal ${sucursal.nombre}?${aviso}`)) return;
+    const confirmado = await confirmar({
+      titulo: "¿Eliminar la sucursal?",
+      mensaje: `Vas a eliminar la sucursal ${sucursal.nombre}.${aviso}`,
+    });
+    if (!confirmado) return;
 
     setError(null);
     try {
@@ -476,5 +481,5 @@ function sugerirCodigo() {
 function formatearFecha(fecha: string | null) {
   // null significa que nunca se conecto, que no es lo mismo que hace mucho.
   if (!fecha) return "nunca";
-  return new Date(fecha).toLocaleString("es-AR");
+  return formatearFechaHora(fecha);
 }

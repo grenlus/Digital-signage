@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { api, ErrorHttp } from "../api/cliente";
 import type { Contenido } from "../api/tipos";
 import { useClientes } from "../hooks/useClientes";
+import { useConfirmar } from "../componentes/Confirmacion";
 import ImagenProtegida from "../componentes/ImagenProtegida";
 import VistaPrevia from "../componentes/VistaPrevia";
 
@@ -21,6 +22,7 @@ const TAMANO_MAXIMO_MB = { video: 200, imagen: 20 };
 
 /** Biblioteca de archivos de un cliente: subir, renombrar y dar de baja. */
 export default function Contenidos() {
+  const confirmar = useConfirmar();
   const { clientes, clienteId, setClienteId, cargando } = useClientes();
 
   const [contenidos, setContenidos] = useState<Contenido[]>([]);
@@ -115,7 +117,13 @@ export default function Contenidos() {
    * Baja logica: el archivo queda en disco. Alguna playlist puede seguir
    * referenciandolo y un player sin conexion puede estar reproduciendolo.
    */
-  async function desactivar(id: number) {
+  async function desactivar(contenido: Contenido) {
+    const confirmado = await confirmar({
+      titulo: "¿Eliminar el contenido?",
+      mensaje: `Vas a eliminar ${contenido.nombre}. Deja de aparecer en la lista para agregarlo a playlists.`,
+    });
+    if (!confirmado) return;
+    const id = contenido.id;
     setError(null);
     try {
       await api.del(`/api/contenidos/${id}`);
@@ -253,7 +261,7 @@ export default function Contenidos() {
                 </td>
                 <td className="sutil">{formatearTamano(c.tamanoBytes)}</td>
                 <td>
-                  <button className="secundario" onClick={() => desactivar(c.id)}>
+                  <button className="secundario" onClick={() => desactivar(c)}>
                     Dar de baja
                   </button>
                 </td>

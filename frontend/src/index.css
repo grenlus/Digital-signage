@@ -618,3 +618,28 @@ button.peligro:hover {
 .mini-escenario .mini-medio.visible {
   opacity: 1;
 }
+
+/* ---- confirmacion antes de eliminar ---- */
+.modal.confirmacion {
+  max-width: min(440px, 100%);
+}
+
+.modal.confirmacion h2 {
+  margin-top: 0;
+}
+
+.botones-confirmacion {
+  justify-content: flex-end;
+  margin-bottom: 0;
+}
+
+button.peligro-lleno {
+  background: var(--error);
+  color: #fff;
+}
+
+@media (prefers-color-scheme: dark) {
+  button.peligro-lleno {
+    color: #1c2229;
+  }
+}

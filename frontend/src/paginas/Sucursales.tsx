@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { api, ErrorHttp } from "../api/cliente";
 import type { Sucursal } from "../api/tipos";
 import { useClientes } from "../hooks/useClientes";
+import { useConfirmar } from "../componentes/Confirmacion";
 
 /**
  * Locales de un cliente.
@@ -12,6 +13,7 @@ import { useClientes } from "../hooks/useClientes";
  * volver.
  */
 export default function Sucursales() {
+  const confirmar = useConfirmar();
   const { clientes, clienteId, setClienteId, cargando } = useClientes();
 
   const [sucursales, setSucursales] = useState<Sucursal[]>([]);
@@ -81,6 +83,16 @@ export default function Sucursales() {
    * datos también. Por eso se puede volver atrás.
    */
   async function alternarActiva(sucursal: Sucursal) {
+    if (
+      sucursal.activo &&
+      !(await confirmar({
+        titulo: "¿Dar de baja la sucursal?",
+        mensaje: `Vas a dar de baja la sucursal ${sucursal.nombre}. Sus pantallas también se dan de baja y dejan de reproducir contenido.`,
+        textoConfirmar: "Sí, dar de baja",
+      }))
+    ) {
+      return;
+    }
     setError(null);
     try {
       if (sucursal.activo) {

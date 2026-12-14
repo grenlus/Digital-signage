@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link } from "react-router-dom";
 import { api, ErrorHttp } from "../api/cliente";
 import type { Cliente } from "../api/tipos";
+import { aFecha } from "../api/fechas";
+import { useConfirmar } from "../componentes/Confirmacion";
 
 /**
  * Empresas que contratan el servicio.
@@ -14,6 +16,7 @@ import type { Cliente } from "../api/tipos";
  * Muestra también los inactivos, atenuados, para poder reactivarlos.
  */
 export default function Clientes() {
+  const confirmar = useConfirmar();
   const [clientes, setClientes] = useState<Cliente[]>([]);
   const [cargando, setCargando] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -89,9 +92,11 @@ export default function Clientes() {
   async function alternarActivo(cliente: Cliente) {
     if (
       cliente.activo &&
-      !window.confirm(
-        `¿Dar de baja a ${cliente.nombre}? Sus usuarios no van a poder entrar al panel. Sus pantallas siguen funcionando. Se puede reactivar.`,
-      )
+      !(await confirmar({
+        titulo: "¿Dar de baja al cliente?",
+        mensaje: `Vas a dar de baja a ${cliente.nombre}. Sus usuarios no van a poder entrar al panel. Sus pantallas siguen funcionando. Se puede reactivar.`,
+        textoConfirmar: "Sí, dar de baja",
+      }))
     ) {
       return;
     }
@@ -198,7 +203,7 @@ export default function Clientes() {
                   {[c.email, c.telefono].filter(Boolean).join(" · ") || "—"}
                 </td>
                 <td className="sutil">
-                  {new Date(c.fechaAlta).toLocaleDateString("es-AR")}
+                  {aFecha(c.fechaAlta).toLocaleDateString("es-AR")}
                 </td>
                 <td className="acciones">
                   <Link className="boton-secundario" to={`/usuarios?cliente=${c.id}`}>

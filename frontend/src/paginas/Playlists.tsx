@@ -2,6 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { api, ErrorHttp } from "../api/cliente";
 import type { Contenido, ItemPlaylist, Playlist } from "../api/tipos";
 import { useClientes } from "../hooks/useClientes";
+import { useConfirmar } from "../componentes/Confirmacion";
 
 /**
  * Armado de playlists: crear, y componer que contenidos van y en que orden.
@@ -11,6 +12,7 @@ import { useClientes } from "../hooks/useClientes";
  * Por eso se muestra: es el numero que dice si el cambio va a llegar.
  */
 export default function Playlists() {
+  const confirmar = useConfirmar();
   const { clientes, clienteId, setClienteId, cargando } = useClientes();
 
   const [playlists, setPlaylists] = useState<Playlist[]>([]);
@@ -111,13 +113,12 @@ export default function Playlists() {
   }
 
   async function desactivar(playlist: Playlist) {
-    if (
-      !window.confirm(
-        `¿Dar de baja a ${playlist.nombre}? Las pantallas que ya la tienen asignada seguirán reproduciéndola.`,
-      )
-    ) {
-      return;
-    }
+    const confirmado = await confirmar({
+      titulo: "¿Dar de baja la playlist?",
+      mensaje: `Vas a dar de baja la playlist ${playlist.nombre}. Las pantallas que ya la tienen asignada seguirán reproduciéndola.`,
+      textoConfirmar: "Sí, dar de baja",
+    });
+    if (!confirmado) return;
 
     setError(null);
     try {

@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { api, ErrorHttp } from "../api/cliente";
 import type { Cliente, Rol, Usuario } from "../api/tipos";
 import { useSesion } from "../auth/SesionContext";
+import { useConfirmar } from "../componentes/Confirmacion";
 
 /** Valor del selector para el equipo de Grenlus, que no es un cliente. */
 const EQUIPO = "grenlus";
@@ -18,6 +19,7 @@ const EQUIPO = "grenlus";
  * Solo la ve un SUPER_ADMIN, igual que el endpoint.
  */
 export default function Usuarios() {
+  const confirmar = useConfirmar();
   const { sesion } = useSesion();
   const [parametros, setParametros] = useSearchParams();
   const grupo = parametros.get("cliente") ?? EQUIPO;
@@ -121,9 +123,11 @@ export default function Usuarios() {
   async function alternarActivo(usuario: Usuario) {
     if (
       usuario.activo &&
-      !window.confirm(
-        `¿Dar de baja a ${usuario.email}? No va a poder entrar al panel. Se puede reactivar.`,
-      )
+      !(await confirmar({
+        titulo: "¿Dar de baja al usuario?",
+        mensaje: `Vas a dar de baja a ${usuario.email}. No va a poder entrar al panel. Se puede reactivar.`,
+        textoConfirmar: "Sí, dar de baja",
+      }))
     ) {
       return;
     }

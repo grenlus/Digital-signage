@@ -1,6 +1,7 @@
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { ProveedorSesion, useSesion } from "./auth/SesionContext";
 import Layout from "./componentes/Layout";
+import { ProveedorConfirmacion } from "./componentes/Confirmacion";
 import Login from "./paginas/Login";
 import Clientes from "./paginas/Clientes";
 import Usuarios from "./paginas/Usuarios";
@@ -35,63 +36,65 @@ function SoloAdministradorCliente({ children }: { children: ReactNode }) {
 export default function App() {
   return (
     <ProveedorSesion>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/login" element={<Login />} />
+      <ProveedorConfirmacion>
+        <BrowserRouter>
+          <Routes>
+            <Route path="/login" element={<Login />} />
 
-          <Route
-            element={
-              <Protegida>
-                <Layout />
-              </Protegida>
-            }
-          >
             <Route
-              path="/clientes"
               element={
-                <SoloSuperAdmin>
-                  <Clientes />
-                </SoloSuperAdmin>
+                <Protegida>
+                  <Layout />
+                </Protegida>
               }
-            />
-            <Route
-              path="/usuarios"
-              element={
-                <SoloSuperAdmin>
-                  <Usuarios />
-                </SoloSuperAdmin>
-              }
-            />
-            <Route path="/pantallas" element={<Pantallas />} />
-            <Route
-              path="/sucursales"
-              element={
-                <SoloAdministradorCliente>
-                  <Sucursales />
-                </SoloAdministradorCliente>
-              }
-            />
-            <Route
-              path="/contenidos"
-              element={
-                <SoloAdministradorCliente>
-                  <Contenidos />
-                </SoloAdministradorCliente>
-              }
-            />
-            <Route
-              path="/playlists"
-              element={
-                <SoloAdministradorCliente>
-                  <Playlists />
-                </SoloAdministradorCliente>
-              }
-            />
-          </Route>
+            >
+              <Route
+                path="/clientes"
+                element={
+                  <SoloSuperAdmin>
+                    <Clientes />
+                  </SoloSuperAdmin>
+                }
+              />
+              <Route
+                path="/usuarios"
+                element={
+                  <SoloSuperAdmin>
+                    <Usuarios />
+                  </SoloSuperAdmin>
+                }
+              />
+              <Route path="/pantallas" element={<Pantallas />} />
+              <Route
+                path="/sucursales"
+                element={
+                  <SoloAdministradorCliente>
+                    <Sucursales />
+                  </SoloAdministradorCliente>
+                }
+              />
+              <Route
+                path="/contenidos"
+                element={
+                  <SoloAdministradorCliente>
+                    <Contenidos />
+                  </SoloAdministradorCliente>
+                }
+              />
+              <Route
+                path="/playlists"
+                element={
+                  <SoloAdministradorCliente>
+                    <Playlists />
+                  </SoloAdministradorCliente>
+                }
+              />
+            </Route>
 
-          <Route path="*" element={<Navigate to="/pantallas" replace />} />
-        </Routes>
-      </BrowserRouter>
+            <Route path="*" element={<Navigate to="/pantallas" replace />} />
+          </Routes>
+        </BrowserRouter>
+      </ProveedorConfirmacion>
     </ProveedorSesion>
   );
 }
